@@ -166,6 +166,13 @@ restarts the Wazuh manager: check afterwards that your log shipper still sends a
 
 ## Operate
 
+**Correct an account link.** With UBA 1.8.0 or later and a compatible CoPilot build, admins can
+open **Correct link** on a computer or **Unlink or move** on an identity. Select the aliases and
+choose a separate account or an existing account in the same customer. Future events use the
+corrected owner. Earlier findings keep their recorded owner. **Directory → Identity review**
+lists changes, lets admins cancel a queued request, and offers **Undo merge** when the UBA
+worker recorded enough history to restore the original identities.
+
 **Health.** CoPilot's User Behavior page shows each source's feed health (lagging, quiet, repeating).
 On the VM:
 
