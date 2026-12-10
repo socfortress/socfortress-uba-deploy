@@ -166,6 +166,12 @@ restarts the Wazuh manager: check afterwards that your log shipper still sends a
 
 ## Operate
 
+**Tune repeat alert openings.** With UBA 1.9.0 or later, a tenant can require new risk points
+before an alert reopens on accumulated risk after its 24-hour cooldown. The minimum defaults
+to zero. Read `reopening_minimum` in `GET /v1/tenants/{customer_code}/rule-settings`.
+Set `min_fresh_risk` with `PUT /v1/tenants/{customer_code}/risk-policy/reopening` using a
+tenant-authorized write key. Setting it to zero disables the minimum.
+
 **Correct an account link.** With UBA 1.8.0 or later and a compatible CoPilot build, admins can
 open **Correct link** on a computer or **Unlink or move** on an identity. Select the aliases and
 choose a separate account or an existing account in the same customer. Future events use the
