@@ -166,6 +166,13 @@ restarts the Wazuh manager: check afterwards that your log shipper still sends a
 
 ## Operate
 
+**Review Wazuh findings on Office 365 users.** Starting with UBA 1.10.0, a qualifying
+Wazuh rule on an Office 365 audit record adds risk to the user and keeps the Graylog
+evidence ID. For example, rule `91724` on a level-10 download contributes 20 points by
+default. Repeated verdicts receive fewer points and share the user's native risk cap.
+To tune that rule for one customer's Office 365 feed, use
+`uba-admin overrides set --tenant <customer> --integration office365 --rule 91724 --score <points>`.
+
 **Tune repeat alert openings.** With UBA 1.9.0 or later, a tenant can require new risk points
 before an alert reopens on accumulated risk after its 24-hour cooldown. The minimum defaults
 to zero. Read `reopening_minimum` in `GET /v1/tenants/{customer_code}/rule-settings`.
@@ -214,6 +221,10 @@ Worth alerting on: `uba_worker_up == 0` or `uba_gelf_up == 0` (a process stopped
 repository's [Releases](https://github.com/socfortress/socfortress-uba-deploy/releases) page. To
 upgrade, pull this repository, set `UBA_TAG` to the new version, and restart; database migrations run
 before the services start.
+
+When upgrading from 1.9.0 to 1.10.0, installations using the opt-in exact-recovery worker
+with an initialized epoch need a compatible epoch migration first. The Office 365 normalizer
+version changes from 1.0.0 to 1.1.0.
 
 ```bash
 cd /opt/socfortress-uba
