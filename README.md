@@ -166,6 +166,34 @@ restarts the Wazuh manager: check afterwards that your log shipper still sends a
 
 ## Operate
 
+**Preview Windows services and TCP listeners.** Starting with UBA 1.12.0, you can check
+whether an automatic service owns a new TCP listener or a different executable has taken
+over an existing socket. This opt-in preview leaves live scores and alerts unchanged.
+
+From the deployment directory, replace `CUSTOMER_CODE` with the customer code in both
+the command and file name. Run the capture hourly. The first capture establishes a baseline.
+The worker needs read access to Wazuh agent monitoring, customer labels, services and ports.
+
+```sh
+umask 077
+mkdir -p "$HOME/uba-previews"
+docker compose exec -T worker uba-admin service-listeners capture --tenant CUSTOMER_CODE \
+  >> "$HOME/uba-previews/CUSTOMER_CODE.jsonl"
+```
+
+Keep each customer's file separate and protected. It contains hostnames, executable paths
+and network addresses. After at least two captures, compare up to 30 days of recorded history.
+
+```sh
+docker compose exec -T worker uba-admin service-listeners replay --tenant CUSTOMER_CODE --days 30 \
+  < "$HOME/uba-previews/CUSTOMER_CODE.jsonl"
+```
+
+Check `coverage` first. A gap over two hours resets the baseline. Review `samples.additional`
+for changes missed by both built-in inventory rules and `peer_context` for possible software
+rollouts. A PID change alone produces no candidate. Inventory cannot establish who installed
+a service or whether the listener is reachable through a firewall.
+
 **Review Microsoft 365 sign-ins after a password spray.** Starting with UBA 1.11.0,
 `auth.legacy_success_after_spray` shows whether the sign-in IP also failed against the
 same account in the same tenant during the preceding 24 hours. A match links to the
@@ -240,10 +268,11 @@ repository's [Releases](https://github.com/socfortress/socfortress-uba-deploy/re
 upgrade, pull this repository, set `UBA_TAG` to the new version, and restart; database migrations run
 before the services start.
 
-Versions 1.10.0 and 1.11.0 use the same database schema (`0020`). If you use the opt-in
-exact-recovery worker, back up the database before upgrading. The new worker can read
-1.10.0 spray checkpoints. Older workers reject checkpoints containing the new evidence
-fields, so keep a pre-upgrade backup for rollback.
+Versions 1.10.0 through 1.12.0 use database schema `0020`. Upgrading from 1.11.0 to
+1.12.0 keeps the same recovery checkpoint format. If you use the opt-in exact-recovery
+worker, back up the database before upgrading. Versions 1.11.0 and 1.12.0 can read
+1.10.0 spray checkpoints. Version 1.10.0 rejects checkpoints containing newer spray
+evidence fields, so keep a pre-upgrade backup for rollback.
 
 When upgrading from 1.9.0 to 1.10.0 or later, installations using the opt-in exact-recovery worker
 with an initialized epoch need a compatible epoch migration first. The Office 365 normalizer
