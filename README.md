@@ -166,13 +166,58 @@ restarts the Wazuh manager: check afterwards that your log shipper still sends a
 
 ## Operate
 
-**Preview Windows services and TCP listeners.** Starting with UBA 1.12.0, you can check
-whether an automatic service owns a new TCP listener or a different executable has taken
-over an existing socket. This opt-in preview leaves live scores and alerts unchanged.
+**Preview Windows services and TCP listeners.** Check whether an automatic service owns
+a new TCP listener or a different executable has taken over an existing socket. This
+preview leaves scoring and alerts unchanged. The worker needs read access to Wazuh
+agent monitoring, customer labels, services and ports.
 
-From the deployment directory, replace `CUSTOMER_CODE` with the customer code in both
-the command and file name. Run the capture hourly. The first capture establishes a baseline.
-The worker needs read access to Wazuh agent monitoring, customer labels, services and ports.
+**Schedule hourly captures (1.13.0 or later).** Collection is off by default. After upgrading,
+replace `CUSTOMER_CODE` with an active customer's code and add this line to `.env`.
+
+```dotenv
+UBA_SERVICE_LISTENER_TENANTS=["CUSTOMER_CODE"]
+```
+
+List only customers that have opted in. Use explicit codes, for example `["lab","branch-2"]`.
+From the deployment directory, run `docker compose up -d --no-deps worker` to apply the change.
+The worker checks the current UTC hour on startup and again each hour. It skips recorded
+attempts after a restart. Wazuh only has current inventory, so missed hours stay empty.
+This schedule is independent of `UBA_INVENTORY_EVERY_S`.
+
+Postgres retains the current hour and the previous 719 hours. To stop collecting, remove
+a code or set the list to `[]` and apply the change again. Hourly cleanup continues after
+opt-out. During downtime, reports and exports still exclude expired data. Cleanup resumes
+when the worker starts.
+
+**Check coverage and replay.** Replace `CUSTOMER_CODE` in the commands below. Check coverage
+before interpreting results. Both `coverage` and `export` accept 1 to 30 days and default to 30.
+
+```sh
+docker compose exec -T worker uba-admin service-listeners coverage --tenant CUSTOMER_CODE --days 7
+```
+
+The report separates missing hours, failed scans, empty scans and incomplete inventories.
+`usable_hours` counts hours with at least one host reporting both services and listeners.
+The window includes the current hour and time before opt-in. Use `compressed_bytes` to
+estimate storage, allowing extra space for database overhead and backups.
+
+After the same host appears in at least two usable captures, export the customer's history
+to a new file and run the offline comparison. Keep each customer's files separate. They contain hostnames,
+executable paths and network addresses. Protect exports and backups as SIEM data and
+manage their retention separately.
+
+```sh
+umask 077
+mkdir -p "$HOME/uba-previews"
+history_file=$(mktemp "$HOME/uba-previews/CUSTOMER_CODE-export.jsonl.XXXXXX") &&
+docker compose exec -T worker uba-admin service-listeners export --tenant CUSTOMER_CODE \
+  > "$history_file" && \
+docker compose exec -T worker uba-admin service-listeners replay --tenant CUSTOMER_CODE \
+  < "$history_file"
+```
+
+For manual collection (1.12.0 or later), append one observation per run to a separate
+file. Use that file as input to `replay`. The manual command writes only to standard output.
 
 ```sh
 umask 077
@@ -181,18 +226,10 @@ docker compose exec -T worker uba-admin service-listeners capture --tenant CUSTO
   >> "$HOME/uba-previews/CUSTOMER_CODE.jsonl"
 ```
 
-Keep each customer's file separate and protected. It contains hostnames, executable paths
-and network addresses. After at least two captures, compare up to 30 days of recorded history.
-
-```sh
-docker compose exec -T worker uba-admin service-listeners replay --tenant CUSTOMER_CODE --days 30 \
-  < "$HOME/uba-previews/CUSTOMER_CODE.jsonl"
-```
-
-Check `coverage` first. A gap over two hours resets the baseline. Review `samples.additional`
-for changes missed by both built-in inventory rules and `peer_context` for possible software
-rollouts. A PID change alone produces no candidate. Inventory cannot establish who installed
-a service or whether the listener is reachable through a firewall.
+A gap over two hours resets the baseline. Review `samples.additional` for changes missed
+by both built-in inventory rules and `peer_context` for possible software rollouts.
+A PID change alone produces no candidate. Inventory cannot establish who installed a
+service or whether the listener is reachable through a firewall.
 
 **Review Microsoft 365 sign-ins after a password spray.** Starting with UBA 1.11.0,
 `auth.legacy_success_after_spray` shows whether the sign-in IP also failed against the
@@ -265,14 +302,18 @@ Worth alerting on: `uba_worker_up == 0` or `uba_gelf_up == 0` (a process stopped
 
 **Upgrade.** UBA runs the version in `UBA_TAG` (`.env`). Releases and their notes are listed on this
 repository's [Releases](https://github.com/socfortress/socfortress-uba-deploy/releases) page. To
-upgrade, pull this repository, set `UBA_TAG` to the new version, and restart; database migrations run
-before the services start.
+upgrade, pull this repository, set `UBA_TAG` to the new version and restart. Compose runs database
+migrations before starting the API and worker.
 
-Versions 1.10.0 through 1.12.0 use database schema `0020`. Upgrading from 1.11.0 to
-1.12.0 keeps the same recovery checkpoint format. If you use the opt-in exact-recovery
-worker, back up the database before upgrading. Versions 1.11.0 and 1.12.0 can read
-1.10.0 spray checkpoints. Version 1.10.0 rejects checkpoints containing newer spray
-evidence fields, so keep a pre-upgrade backup for rollback.
+Back up Postgres before upgrading. Version 1.13.0 adds a separate table for hourly service
+and listener history in migration `0021`. Compose applies it before the worker starts, even
+when collection is off. Downgrading the schema to `0020` drops the preview history. Export
+any observations you need before a downgrade.
+
+Versions 1.10.0 through 1.12.0 use schema `0020`. Upgrading from 1.12.0 to 1.13.0 keeps
+the recovery checkpoint format unchanged. If you use the opt-in exact-recovery worker,
+versions 1.11.0 through 1.13.0 can read 1.10.0 spray checkpoints. Version 1.10.0 rejects
+checkpoints containing newer spray evidence fields, so keep a pre-upgrade backup for rollback.
 
 When upgrading from 1.9.0 to 1.10.0 or later, installations using the opt-in exact-recovery worker
 with an initialized epoch need a compatible epoch migration first. The Office 365 normalizer
