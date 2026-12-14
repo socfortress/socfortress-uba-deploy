@@ -166,6 +166,24 @@ restarts the Wazuh manager: check afterwards that your log shipper still sends a
 
 ## Operate
 
+**Review Microsoft 365 sign-ins after a password spray.** Starting with UBA 1.11.0,
+`auth.legacy_success_after_spray` shows whether the sign-in IP also failed against the
+same account in the same tenant during the preceding 24 hours. A match links to the
+earlier failure when its Graylog ID is available. The score stays at 60 base points by
+default, regardless of the IP comparison.
+
+To see what would change if the rule required a match, replace `CUSTOMER_CODE` with
+the tenant code and run this in the deployment directory.
+
+```sh
+docker compose exec worker uba-admin backtest --tenant CUSTOMER_CODE --days 7 --preview-spray-ip
+```
+
+The preview compares findings, effective points and alert counts without changing live
+scoring. Check `truncated` and `office365_docs` before interpreting the results. Review
+both `unmatched` and `unknown` examples. A sign-in can use a different address, and
+incomplete evidence can prevent a comparison.
+
 **Review Wazuh findings on Office 365 users.** Starting with UBA 1.10.0, a qualifying
 Wazuh rule on an Office 365 audit record adds risk to the user and keeps the Graylog
 evidence ID. For example, rule `91724` on a level-10 download contributes 20 points by
@@ -222,7 +240,12 @@ repository's [Releases](https://github.com/socfortress/socfortress-uba-deploy/re
 upgrade, pull this repository, set `UBA_TAG` to the new version, and restart; database migrations run
 before the services start.
 
-When upgrading from 1.9.0 to 1.10.0, installations using the opt-in exact-recovery worker
+Versions 1.10.0 and 1.11.0 use the same database schema (`0020`). If you use the opt-in
+exact-recovery worker, back up the database before upgrading. The new worker can read
+1.10.0 spray checkpoints. Older workers reject checkpoints containing the new evidence
+fields, so keep a pre-upgrade backup for rollback.
+
+When upgrading from 1.9.0 to 1.10.0 or later, installations using the opt-in exact-recovery worker
 with an initialized epoch need a compatible epoch migration first. The Office 365 normalizer
 version changes from 1.0.0 to 1.1.0.
 
