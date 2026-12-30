@@ -49,13 +49,13 @@ What that means for a SOC:
 
 ## What it watches
 
-49 rules in seven groups. Most first learn what is normal (usually 7 to 14 days) and stay quiet until
+50 rules in seven groups. Most first learn what is normal (usually 7 to 14 days) and stay quiet until
 then. CoPilot's User Behavior page explains each rule in plain words.
 
 | Group | Rules | Examples |
 |---|---|---|
 | Sign-ins | 17 | new country or network, impossible travel, password spraying against Microsoft 365, brute force against a real account, failures then a success, first legacy (password-only) sign-in, privileged logon at an unusual hour |
-| Accounts and privileges | 8 | added to an admin role or group, MFA method changed after a risky sign-in, privileged password reset, account created and deleted within a day, security log cleared |
+| Accounts and privileges | 9 | added to an admin role or group, a user created by an application that never created one before, MFA method changed after a risky sign-in, privileged password reset, account created and deleted within a day, security log cleared |
 | Email | 5 | inbox rule after a sign-in from a new country, forwarding to another address, access to another mailbox, sending as another mailbox |
 | Microsoft 365 apps and policies | 5 | consent to an app with mail or file access, credentials added to an application, Conditional Access changed |
 | Files and data | 5 | downloads or deletions far above the user's normal, copies to USB or cloud, first anonymous sharing link |
@@ -216,6 +216,17 @@ docker compose exec -T worker uba-admin service-listeners replay --tenant CUSTOM
   < "$history_file"
 ```
 
+From UBA 1.14.0, you can replay the retained history directly, with no export file.
+
+```sh
+docker compose exec -T worker uba-admin service-listeners replay --tenant CUSTOMER_CODE \
+  --from-history --days 7
+```
+
+Both replays report `host_coverage`: how many Windows hosts were seen, how many could be
+compared at least once, and why the others were skipped. Check it first. A host that never
+appears in two captures in a row is never compared, even when every hour is usable.
+
 For manual collection (1.12.0 or later), append one observation per run to a separate
 file. Use that file as input to `replay`. The manual command writes only to standard output.
 
@@ -230,6 +241,15 @@ A gap over two hours resets the baseline. Review `samples.additional` for change
 by both built-in inventory rules and `peer_context` for possible software rollouts.
 A PID change alone produces no candidate. Inventory cannot establish who installed a
 service or whether the listener is reachable through a firewall.
+
+**Review users created by applications.** Starting with UBA 1.14.0,
+`account.created_by_new_app` opens an alert the first time an application creates a
+Microsoft 365 user for a customer. Directory sync, guest invitations and mailboxes created
+in Exchange or Bookings are left out. After you upgrade, each application that creates users
+is reported once per customer, the next time it does. If nobody recognizes the application,
+disable it and the new account, then review the application's permissions and secrets. The
+rules for application credentials, permissions, consents and password resets report
+applications too, starting with this version.
 
 **Review Microsoft 365 sign-ins after a password spray.** Starting with UBA 1.11.0,
 `auth.legacy_success_after_spray` shows whether the sign-in IP also failed against the
@@ -248,6 +268,24 @@ The preview compares findings, effective points and alert counts without changin
 scoring. Check `truncated` and `office365_docs` before interpreting the results. Review
 both `unmatched` and `unknown` examples. A sign-in can use a different address, and
 incomplete evidence can prevent a comparison.
+
+**Preview unusual mailbox access by applications.** Starting with UBA 1.14.0, a backtest can
+show hours when a Microsoft 365 application read many more distinct mailboxes than it
+usually does. Replace `CUSTOMER_CODE` and run this in the deployment directory.
+
+```sh
+docker compose exec worker uba-admin backtest --tenant CUSTOMER_CODE --days 1 --preview-app-mailbox-access
+```
+
+It needs `MailItemsAccessed` records in the customer's Office 365 feed and at least seven
+earlier active days for each application. Check `coverage` first. Zero comparable hours means
+nothing could be assessed, and says nothing about whether access was normal. Compare
+`expanded` hours with the customer's backup and retention schedules before drawing
+conclusions. Live scoring and alerts are unchanged.
+
+For customers with more than about 60,000 Microsoft 365 records a day, add
+`--filter 'data_office365_Operation:MailItemsAccessed'`. Without it the replay can reach its
+limit of 2 million records. The report then says `truncated` and leaves out the comparison.
 
 **Review Wazuh findings on Office 365 users.** Starting with UBA 1.10.0, a qualifying
 Wazuh rule on an Office 365 audit record adds risk to the user and keeps the Graylog
@@ -310,14 +348,16 @@ and listener history in migration `0021`. Compose applies it before the worker s
 when collection is off. Downgrading the schema to `0020` drops the preview history. Export
 any observations you need before a downgrade.
 
-Versions 1.10.0 through 1.12.0 use schema `0020`. Upgrading from 1.12.0 to 1.13.0 keeps
-the recovery checkpoint format unchanged. If you use the opt-in exact-recovery worker,
-versions 1.11.0 through 1.13.0 can read 1.10.0 spray checkpoints. Version 1.10.0 rejects
+Versions 1.10.0 through 1.12.0 use schema `0020`. Version 1.14.0 uses the same schema as
+1.13.0. Upgrading from 1.12.0 to 1.13.0 or 1.14.0 keeps the recovery checkpoint format
+unchanged. If you use the opt-in exact-recovery worker, versions 1.11.0 through 1.14.0 can
+read 1.10.0 spray checkpoints. Version 1.10.0 rejects
 checkpoints containing newer spray evidence fields, so keep a pre-upgrade backup for rollback.
 
 When upgrading from 1.9.0 to 1.10.0 or later, installations using the opt-in exact-recovery worker
 with an initialized epoch need a compatible epoch migration first. The Office 365 normalizer
-version changes from 1.0.0 to 1.1.0.
+version changes from 1.0.0 to 1.1.0. The same applies when upgrading to 1.14.0, where it changes
+to 1.2.0.
 
 ```bash
 cd /opt/socfortress-uba
